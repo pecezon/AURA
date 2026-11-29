@@ -80,8 +80,8 @@ jobs:
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL || 'https://wreyeflwqcinjxsuhpuf.supabase.co' }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY || 'dummy_anon_key_for_typecheck' }}
-          VITE_AURA_BACKEND_URL: 'https://aura-backend.cae-aura-s7c730.westus.azurecontainerapps.io'
-          VITE_AURA_FRONTEND_URL: 'https://aura-frontend.cae-aura-s7c730.westus.azurecontainerapps.io'
+          VITE_AURA_BACKEND_URL: 'https://aura-backend.politesea-f627dee6.westus.azurecontainerapps.io'
+          VITE_AURA_FRONTEND_URL: 'https://aura-frontend.politesea-f627dee6.westus.azurecontainerapps.io'
         run: npm --prefix frontend run build
 
   # ========================================================
@@ -135,8 +135,8 @@ jobs:
           build-args: |
             VITE_SUPABASE_URL=${{ secrets.VITE_SUPABASE_URL || 'https://wreyeflwqcinjxsuhpuf.supabase.co' }}
             VITE_SUPABASE_ANON_KEY=${{ secrets.VITE_SUPABASE_ANON_KEY }}
-            VITE_AURA_BACKEND_URL=https://aura-backend.cae-aura-s7c730.westus.azurecontainerapps.io
-            VITE_AURA_FRONTEND_URL=https://aura-frontend.cae-aura-s7c730.westus.azurecontainerapps.io
+            VITE_AURA_BACKEND_URL=https://aura-backend.politesea-f627dee6.westus.azurecontainerapps.io
+            VITE_AURA_FRONTEND_URL=https://aura-frontend.politesea-f627dee6.westus.azurecontainerapps.io
           tags: |
             ${{ env.AZURE_ACR_NAME }}.azurecr.io/aura-frontend:${{ github.sha }}
             ${{ env.AZURE_ACR_NAME }}.azurecr.io/aura-frontend:latest
