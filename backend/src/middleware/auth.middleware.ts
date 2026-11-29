@@ -1,5 +1,6 @@
 import { ensureProfile } from "../services/profile.service";
 import { supabase } from "../config/supabase";
+import { Response, NextFunction } from "express";
 
 export async function requireAuth(req: any, res: any, next: any) {
   const authHeader = req.headers.authorization;
@@ -36,4 +37,22 @@ export function requireAdmin(req: any, res: any, next: any) {
     return res.status(403).json({ message: "Admin access required" });
   }
   next();
+}
+
+/**
+ * Middleware: verifica que el usuario autenticado sea el dueño del recurso
+ * (comparando req.params[paramName] con req.user.id) o que sea ADMIN/SUPERVISOR.
+ */
+export function requireSelfOrAdmin(paramName = "profileId") {
+  return (req: any, res: Response, next: NextFunction) => {
+    const targetId = req.params[paramName];
+    const isOwner = req.user?.id === targetId;
+    const isPrivileged =
+      req.profile?.role === "ADMIN" || req.profile?.role === "SUPERVISOR";
+
+    if (!isOwner && !isPrivileged) {
+      return res.status(403).json({ error: "Forbidden: you can only access your own data" });
+    }
+    next();
+  };
 }
