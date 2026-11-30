@@ -1,7 +1,19 @@
 import { NextFunction, Request, Response } from "express"
 import { ModuleService } from "../../services/modulo.service"
+import { uploadModuleAssetToAzure } from "../../services/storage.service"
 
 const moduleService = new ModuleService()
+
+export async function uploadModuleAssetController(req: Request, res: Response, next: NextFunction) {
+    try {
+        const file = req.file as Express.Multer.File;
+        const moduleTitle = typeof req.body?.moduleTitle === "string" ? req.body.moduleTitle : "module";
+        const result = await uploadModuleAssetToAzure(file, moduleTitle);
+        return res.status(201).json(result);
+    } catch (error) {
+        next(error);
+    }
+}
 
 export async function getAllModulesByCourseId(req : Request, res: Response, next : NextFunction){
     try{
