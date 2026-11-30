@@ -36,8 +36,9 @@ resource "azurerm_postgresql_flexible_server_firewall_rule" "allow_azure_service
   end_ip_address   = "0.0.0.0" # Special Azure IP range representing internal services
 }
 
-# 4. Optional firewall rule: Allow connections from local environment for development/testing
+# 4. Optional firewall rule: disabled by default (enable only temporarily for local migrations)
 resource "azurerm_postgresql_flexible_server_firewall_rule" "allow_all" {
+  count            = var.allow_dev_firewall ? 1 : 0
   name             = "AllowAllForDev"
   server_id        = azurerm_postgresql_flexible_server.postgres.id
   start_ip_address = "0.0.0.0"

@@ -24,6 +24,11 @@ resource "azurerm_container_app" "backend" {
   resource_group_name          = azurerm_resource_group.rg.name
   revision_mode                = "Single"
 
+  identity {
+    type         = "UserAssigned"
+    identity_ids = [azurerm_user_assigned_identity.backend.id]
+  }
+
   # Connection to private ACR registry
   registry {
     server               = azurerm_container_registry.acr.login_server
@@ -36,15 +41,32 @@ resource "azurerm_container_app" "backend" {
     value = azurerm_container_registry.acr.admin_password
   }
 
+  # Key Vault-backed secret references via Managed Identity (no plaintext runtime secrets)
   secret {
-    name  = "db-password"
-    value = var.db_password
+    name                = "database-url"
+    key_vault_secret_id = azurerm_key_vault_secret.database_url.versionless_id
+    identity            = azurerm_user_assigned_identity.backend.id
   }
 
   secret {
-    name  = "azure-storage-conn"
-    value = azurerm_storage_account.storage.primary_connection_string
+    name                = "supabase-service-role-key"
+    key_vault_secret_id = azurerm_key_vault_secret.supabase_service_role_key.versionless_id
+    identity            = azurerm_user_assigned_identity.backend.id
   }
+
+  secret {
+    name                = "openai-api-key"
+    key_vault_secret_id = azurerm_key_vault_secret.openai_api_key.versionless_id
+    identity            = azurerm_user_assigned_identity.backend.id
+  }
+
+  secret {
+    name                = "azure-storage-conn"
+    key_vault_secret_id = azurerm_key_vault_secret.azure_storage_conn.versionless_id
+    identity            = azurerm_user_assigned_identity.backend.id
+  }
+
+  depends_on = [azurerm_role_assignment.backend_kv_user]
 
   # Backend network ingress configuration
   ingress {
@@ -77,26 +99,26 @@ resource "azurerm_container_app" "backend" {
         name  = "NODE_ENV"
         value = "production"
       }
-      # Dynamically compose Postgres URL with Azure-mandated SSL mode
+      # Key Vault-backed runtime credentials (injected via Managed Identity)
       env {
-        name  = "DATABASE_URL"
-        value = "postgresql://${azurerm_postgresql_flexible_server.postgres.administrator_login}:${var.db_password}@${azurerm_postgresql_flexible_server.postgres.fqdn}:5432/${azurerm_postgresql_flexible_server_database.db.name}?sslmode=require"
+        name        = "DATABASE_URL"
+        secret_name = "database-url"
       }
       env {
-        name  = "DIRECT_URL"
-        value = "postgresql://${azurerm_postgresql_flexible_server.postgres.administrator_login}:${var.db_password}@${azurerm_postgresql_flexible_server.postgres.fqdn}:5432/${azurerm_postgresql_flexible_server_database.db.name}?sslmode=require"
+        name        = "DIRECT_URL"
+        secret_name = "database-url"
       }
       env {
         name  = "SUPABASE_URL"
         value = var.supabase_url
       }
       env {
-        name  = "SUPABASE_SERVICE_ROLE_KEY"
-        value = var.supabase_service_role_key
+        name        = "SUPABASE_SERVICE_ROLE_KEY"
+        secret_name = "supabase-service-role-key"
       }
       env {
-        name  = "OPENAI_API_KEY"
-        value = var.openai_api_key
+        name        = "OPENAI_API_KEY"
+        secret_name = "openai-api-key"
       }
       env {
         name        = "AZURE_STORAGE_CONNECTION_STRING"
