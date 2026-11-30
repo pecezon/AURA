@@ -29,8 +29,8 @@ export const simulationEventSchema = z.discriminatedUnion("type", [
   }),
 ]);
 
+// R1: Client-supplied `score` is intentionally omitted from the schema so Zod strips it
 export const simulationAttemptProgressSchema = z.object({
-  score: z.number().min(0).max(100).optional(),
   events: z.array(simulationEventSchema).optional(),
   timeTakenSeconds: z.number().nonnegative().optional()
 });

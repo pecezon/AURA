@@ -230,7 +230,6 @@ export default function SimulationEngine() {
       const res = await submitAttempt({
         attemptId,
         data: {
-          score: 0,
           events: getEvents(),
           timeTakenSeconds: timeElapsed
         }

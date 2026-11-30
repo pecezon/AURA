@@ -23,6 +23,30 @@ export class NotCompletedError extends Error {
   }
 }
 
+export class ForbiddenError extends Error {
+  statusCode: number
+
+  constructor(message: string) {
+    super(message)
+    this.name = "ForbiddenError"
+    this.statusCode = 403
+  }
+}
+
+export class ConflictError extends Error {
+  statusCode: number
+
+  constructor(message: string) {
+    super(message)
+    this.name = "ConflictError"
+    this.statusCode = 409
+  }
+}
+
+function isAttemptAlreadySubmitted(events: unknown): boolean {
+  return Array.isArray(events) && events.some((e: any) => e?.type === "SUBMIT");
+}
+
 export class SimulationAttemptService{
 
     async getAllAttemptsByProfile(profileId : string) : Promise<SimulationAttemptResponseDTO[]>{
@@ -76,18 +100,35 @@ export class SimulationAttemptService{
     }
 
 
-    async saveProgress(attemptId : string, dto : SimulationAttemptProgress) : Promise<SimulationAttemptResponseDTO>{
+    async saveProgress(
+        attemptId : string,
+        dto : SimulationAttemptProgress,
+        authenticatedUserId?: string,
+        userRole?: string
+    ) : Promise<SimulationAttemptResponseDTO>{
         const exist = await prisma.simulationAttempt.findUnique({where : {id : attemptId}})
         if(!exist){
-            throw new NotFoundError("The attempt with ID : " + attemptId + " doesn't exist")   
+            throw new NotFoundError("The attempt with ID : " + attemptId + " doesn't exist")
         }
 
+        // R3: Enforce attempt ownership
+        const isPrivileged = userRole === "ADMIN" || userRole === "SUPERVISOR";
+        if (authenticatedUserId && exist.profileId !== authenticatedUserId && !isPrivileged) {
+            throw new ForbiddenError("Forbidden: you can only update your own simulation attempt");
+        }
+
+        // R2: Immutable once submitted
+        if (isAttemptAlreadySubmitted(exist.events)) {
+            throw new ConflictError("Simulation attempt has already been submitted and cannot be modified");
+        }
+
+        // R1: Never trust client-supplied score — persist validated events only
         const patchedAttempt = await prisma.simulationAttempt.update({
             where : {
                 id : attemptId
             },
             data : {
-                score : dto.score
+                events: (dto.events ?? exist.events) as any,
             }
         })
 
@@ -101,46 +142,68 @@ export class SimulationAttemptService{
         }
     }
 
-    async submitAttempt(attemptId : string, dto : SimulationAttemptProgress) : Promise<SimulationAttemptResponseDTO>{
+    async submitAttempt(
+        attemptId : string,
+        dto : SimulationAttemptProgress,
+        authenticatedUserId?: string,
+        userRole?: string
+    ) : Promise<SimulationAttemptResponseDTO>{
         const exist = await prisma.simulationAttempt.findUnique({where : {id : attemptId}})
         if(!exist){
-            throw new NotFoundError("The attempt with ID : " + attemptId + " doesn't exist")   
+            throw new NotFoundError("The attempt with ID : " + attemptId + " doesn't exist")
+        }
+
+        // R3: Enforce attempt ownership
+        const isPrivileged = userRole === "ADMIN" || userRole === "SUPERVISOR";
+        if (authenticatedUserId && exist.profileId !== authenticatedUserId && !isPrivileged) {
+            throw new ForbiddenError("Forbidden: you can only submit your own simulation attempt");
+        }
+
+        // R2: Prevent duplicate submissions (409 Conflict)
+        if (isAttemptAlreadySubmitted(exist.events)) {
+            throw new ConflictError("Simulation attempt has already been submitted");
         }
 
         const simulation = await prisma.simulation.findUnique({where : {id : exist.simulationId}})
         if(!simulation){
-            throw new NotFoundError("The simulation with ID : " + exist.simulationId + " doesn't exist")   
+            throw new NotFoundError("The simulation with ID : " + exist.simulationId + " doesn't exist")
         }
 
-        let riskScore = exist.riskScore || 0;
-        let feedback = "No analysis";
-        let scoreToSave = dto.score ?? exist.score;
-        let finalPassed = scoreToSave >= simulation.passingScore;
+        // R1: Always calculate score & riskScore server-side from validated events (never trust client score)
+        const eventsToScore = Array.isArray(dto.events) ? dto.events : [];
+        const openAiService = new OpenAIService();
+        const scoringService = new ScoringService(openAiService);
 
-        if (dto.events && dto.timeTakenSeconds !== undefined) {
-            const openAiService = new OpenAIService();
-            const scoringService = new ScoringService(openAiService);
-            
-            const config = simulation.configuration as any;
-            const hotspots = config?.hotspots || [];
-            const timeLimit = config?.timeLimitSeconds || config?.timeLimit || 120; // default 120s
+        const config = simulation.configuration as any;
+        const hotspots = config?.hotspots || [];
+        const timeLimit = config?.timeLimitSeconds || config?.timeLimit || 120;
 
-            const result = await scoringService.calculateScore(
-                hotspots, 
-                dto.events, 
-                timeLimit, 
-                dto.timeTakenSeconds,
-                config?.simulationType
-            );
+        // R4: Enforce server-side lower bound on elapsed time using attempt.createdAt
+        const serverElapsedSeconds = Math.max(
+            0,
+            Math.round((Date.now() - exist.createdAt.getTime()) / 1000)
+        );
+        const authoritativeTimeTaken = Math.max(
+            dto.timeTakenSeconds ?? 0,
+            serverElapsedSeconds
+        );
 
-            riskScore = result.riskScore;
-            feedback = result.feedback;
-            
-            scoreToSave = hotspots.length > 0 ? (result.foundHotspots.length / hotspots.length) * 100 : 100;
-            
-            // The pass/fail status is determined by the riskScore, which includes behavioral penalties (time overrun & indecision)
-            finalPassed = riskScore >= simulation.passingScore;
-        }
+        const result = await scoringService.calculateScore(
+            hotspots,
+            eventsToScore,
+            timeLimit,
+            authoritativeTimeTaken,
+            config?.simulationType
+        );
+
+        const riskScore = result.riskScore;
+        const feedback = result.feedback;
+        const scoreToSave = hotspots.length > 0 ? (result.foundHotspots.length / hotspots.length) * 100 : 100;
+        // R1: A worker cannot pass a simulation with hotspots by submitting zero identified hazards
+        const finalPassed =
+            hotspots.length > 0
+                ? result.foundHotspots.length > 0 && riskScore >= simulation.passingScore
+                : riskScore >= simulation.passingScore;
 
         const submitedAttempt = await prisma.simulationAttempt.update({
             where : {
@@ -150,11 +213,11 @@ export class SimulationAttemptService{
                 score : scoreToSave,
                 passed: finalPassed,
                 events: [
-                    ...((dto.events as any[]) || []),
+                    ...(eventsToScore as any[]),
                     {
                         type: "SUBMIT",
                         timestamp: Date.now(),
-                        timeTakenSeconds: dto.timeTakenSeconds || 0
+                        timeTakenSeconds: authoritativeTimeTaken
                     }
                 ] as any,
                 riskScore: riskScore

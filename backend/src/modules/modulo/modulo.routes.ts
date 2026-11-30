@@ -1,9 +1,11 @@
 import { Router } from "express";
+import { requireAdmin } from "../../middleware/auth.middleware";
 import { createFullModule, getAllModulesByCourseId, getAllModulesContentByTypeAndCourseId, getModuleByTitle, getModuleById } from "./modulo.controller";
 
 const router = Router();
 
-router.post("/create-module", createFullModule)
+// Only ADMIN and SUPERVISOR can create modules
+router.post("/create-module", requireAdmin, createFullModule)
 router.get("/get-all-modules-by-course/:courseId", getAllModulesByCourseId)
 router.get("/get-all-modules-content-by-type", getAllModulesContentByTypeAndCourseId)
 router.get("/get-module-by-title", getModuleByTitle)

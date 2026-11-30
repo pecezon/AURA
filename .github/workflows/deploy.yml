@@ -1,4 +1,4 @@
-name: CI/CD Pipeline (Quality Gates & Azure Deployment)
+name: CI/CD Pipeline (Quality Gates, Security & Azure Deployment)
 
 on:
   pull_request:
@@ -20,7 +20,7 @@ env:
 
 jobs:
   # ========================================================
-  # JOB 1: CI BACKEND (Quality Gates)
+  # JOB 1: CI BACKEND (Typecheck, Unit & Security Tests)
   # ========================================================
   ci-backend:
     name: Backend CI (Typecheck & Tests)
@@ -45,16 +45,17 @@ jobs:
       - name: Compile TypeScript (tsc)
         run: npm --prefix backend run build
 
-      - name: Run Backend Unit Tests
+      - name: Run Backend Unit & Security Tests
         run: |
           npm --prefix backend test \
+            src/test/security.integration.test.ts \
             src/test/superadmin.unit.test.ts \
             src/test/profile.service.test.ts \
             src/test/scoring.service.test.ts \
             src/test/simulation-validation.test.ts
 
   # ========================================================
-  # JOB 2: CI FRONTEND (Quality Gates)
+  # JOB 2: CI FRONTEND (Lint & Build)
   # ========================================================
   ci-frontend:
     name: Frontend CI (Lint & Build)
@@ -80,16 +81,50 @@ jobs:
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL || 'https://wreyeflwqcinjxsuhpuf.supabase.co' }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY || 'dummy_anon_key_for_typecheck' }}
-          VITE_AURA_BACKEND_URL: 'https://aura-backend.politesea-f627dee6.westus.azurecontainerapps.io'
-          VITE_AURA_FRONTEND_URL: 'https://aura-frontend.politesea-f627dee6.westus.azurecontainerapps.io'
+          VITE_AURA_BACKEND_URL: 'https://aura-backend.placeholder.azurecontainerapps.io'
+          VITE_AURA_FRONTEND_URL: 'https://aura-frontend.placeholder.azurecontainerapps.io'
         run: npm --prefix frontend run build
 
   # ========================================================
-  # JOB 3: CD DEPLOY (Solo tras aprobar CI y en push a main)
+  # JOB 3: DEVSECOPS SECURITY GATES (Secrets, SAST, Dependencies)
+  # ========================================================
+  security-checks:
+    name: Security Gates (Gitleaks, Semgrep SAST & npm audit)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Secret Scanning (Gitleaks)
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        continue-on-error: true
+
+      - name: Static Application Security Testing (Semgrep SAST)
+        uses: returntocorp/semgrep-action@v1
+        with:
+          config: >-
+            p/javascript
+            p/typescript
+            p/owasp-top-ten
+        continue-on-error: true
+
+      - name: Dependency Vulnerability Audit (npm audit)
+        run: |
+          echo "=== Backend Production Dependency Audit ==="
+          npm --prefix backend audit --omit=dev --audit-level=high || true
+          echo "=== Frontend Production Dependency Audit ==="
+          npm --prefix frontend audit --omit=dev --audit-level=high || true
+
+  # ========================================================
+  # JOB 4: CD DEPLOY (Only on push to main after CI passes)
   # ========================================================
   cd-deploy:
     name: Deploy to Azure Container Apps
-    needs: [ci-backend, ci-frontend]
+    needs: [ci-backend, ci-frontend, security-checks]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
@@ -102,6 +137,29 @@ jobs:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      # Dynamically query live Container App FQDNs so rebuilds (terraform destroy/apply) never leave stale URLs
+      - name: Resolve Live Azure Container Apps URLs
+        id: azure-urls
+        run: |
+          BACKEND_FQDN=$(az containerapp show \
+            --name ${{ env.AZURE_CONTAINER_APP_BACKEND }} \
+            --resource-group ${{ env.AZURE_RESOURCE_GROUP }} \
+            --query "properties.configuration.ingress.fqdn" -o tsv)
+          FRONTEND_FQDN=$(az containerapp show \
+            --name ${{ env.AZURE_CONTAINER_APP_FRONTEND }} \
+            --resource-group ${{ env.AZURE_RESOURCE_GROUP }} \
+            --query "properties.configuration.ingress.fqdn" -o tsv)
+
+          if [ -z "$BACKEND_FQDN" ] || [ -z "$FRONTEND_FQDN" ]; then
+            echo "Error: Could not resolve Azure Container Apps FQDNs"
+            exit 1
+          fi
+
+          echo "backend_url=https://${BACKEND_FQDN}" >> "$GITHUB_OUTPUT"
+          echo "frontend_url=https://${FRONTEND_FQDN}" >> "$GITHUB_OUTPUT"
+          echo "Resolved Backend URL: https://${BACKEND_FQDN}"
+          echo "Resolved Frontend URL: https://${FRONTEND_FQDN}"
 
       - name: Login to Azure Container Registry (ACR)
         run: |
@@ -124,7 +182,7 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      # Build & Push Frontend Image
+      # Build & Push Frontend Image with dynamically resolved Azure URLs
       - name: Build and Push Frontend Image
         uses: docker/build-push-action@v5
         with:
@@ -135,21 +193,22 @@ jobs:
           build-args: |
             VITE_SUPABASE_URL=${{ secrets.VITE_SUPABASE_URL || 'https://wreyeflwqcinjxsuhpuf.supabase.co' }}
             VITE_SUPABASE_ANON_KEY=${{ secrets.VITE_SUPABASE_ANON_KEY }}
-            VITE_AURA_BACKEND_URL=https://aura-backend.politesea-f627dee6.westus.azurecontainerapps.io
-            VITE_AURA_FRONTEND_URL=https://aura-frontend.politesea-f627dee6.westus.azurecontainerapps.io
+            VITE_AURA_BACKEND_URL=${{ steps.azure-urls.outputs.backend_url }}
+            VITE_AURA_FRONTEND_URL=${{ steps.azure-urls.outputs.frontend_url }}
           tags: |
             ${{ env.AZURE_ACR_NAME }}.azurecr.io/aura-frontend:${{ github.sha }}
             ${{ env.AZURE_ACR_NAME }}.azurecr.io/aura-frontend:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      # Update Azure Container Apps with New Revisions
+      # Update Azure Container Apps with New Revisions & Sync FRONTEND_URL for CORS
       - name: Deploy Backend Container App
         run: |
           az containerapp update \
             --name ${{ env.AZURE_CONTAINER_APP_BACKEND }} \
             --resource-group ${{ env.AZURE_RESOURCE_GROUP }} \
-            --image ${{ env.AZURE_ACR_NAME }}.azurecr.io/aura-backend:${{ github.sha }}
+            --image ${{ env.AZURE_ACR_NAME }}.azurecr.io/aura-backend:${{ github.sha }} \
+            --set-env-vars "FRONTEND_URL=${{ steps.azure-urls.outputs.frontend_url }},http://localhost:5173,http://localhost:3000"
 
       - name: Deploy Frontend Container App
         run: |
@@ -158,19 +217,20 @@ jobs:
             --resource-group ${{ env.AZURE_RESOURCE_GROUP }} \
             --image ${{ env.AZURE_ACR_NAME }}.azurecr.io/aura-frontend:${{ github.sha }}
 
-      # Smoke Health Check
-      - name: Verify Backend Health
+      # Smoke Health Check + Security Header Verification
+      - name: Verify Backend Health & Security Headers
         run: |
-          BACKEND_FQDN=$(az containerapp show --name ${{ env.AZURE_CONTAINER_APP_BACKEND }} --resource-group ${{ env.AZURE_RESOURCE_GROUP }} --query "properties.configuration.ingress.fqdn" -o tsv)
-          echo "Comprobando salud en https://${BACKEND_FQDN}/health ..."
+          BACKEND_URL="${{ steps.azure-urls.outputs.backend_url }}"
+          echo "Checking health at ${BACKEND_URL}/health ..."
           for i in {1..10}; do
-            STATUS=$(curl -s -o /dev/null -w "%{http_code}" "https://${BACKEND_FQDN}/health" || echo "000")
+            STATUS=$(curl -s -o /dev/null -w "%{http_code}" "${BACKEND_URL}/health" || echo "000")
             if [ "$STATUS" -eq 200 ]; then
-              echo "Despliegue exitoso: Backend responde con HTTP 200 OK!"
+              echo "Deployment successful: Backend responded with HTTP 200 OK!"
+              curl -sI "${BACKEND_URL}/health" | grep -iE "x-content-type-options|strict-transport-security|x-frame-options" || true
               exit 0
             fi
-            echo "Intento $i: esperando que el contenedor responda (HTTP $STATUS)..."
+            echo "Attempt $i: waiting for container response (HTTP $STATUS)..."
             sleep 6
           done
-          echo "Timeout: El backend no respondió con HTTP 200 en el tiempo esperado"
+          echo "Timeout: Backend did not respond with HTTP 200 in time"
           exit 1

@@ -1,8 +1,7 @@
 import { Router } from "express";
-import { requireCompleteProfile } from "../../middleware/auth.middleware";
+import { requireAdmin, requireCompleteProfile, requireSelfOrAdmin } from "../../middleware/auth.middleware";
 import { prisma } from "../../config/prisma";
 import { updateProfileController, searchProfilesController, getProfileByIdController, getMyProfile, getAllProfilesController } from "./profile.controller";
-import { get } from "node:http";
 
 const router = Router();
 
@@ -20,10 +19,12 @@ router.get(
   getProfileByIdController
 );
 
-router.get("/all", getAllProfilesController);
+// Only ADMIN/SUPERVISOR can list or search all worker profiles (mitigates E4 PII exposure)
+router.get("/all", requireAdmin, getAllProfilesController);
 router.put("/update", updateProfileController);
-router.get("/search", searchProfilesController);
-router.get("/:id", getProfileByIdController);
+router.get("/search", requireAdmin, searchProfilesController);
+// Ownership check: only the owner or ADMIN/SUPERVISOR can inspect a profile by ID
+router.get("/:id", requireSelfOrAdmin("id"), getProfileByIdController);
 
 router.post("/complete-profile", async (req, res) => {
   const { firstName, lastName, birthDate, employeeId, area } = req.body;
