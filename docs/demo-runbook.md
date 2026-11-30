@@ -1,6 +1,6 @@
 # AURA — Live Defense, Local Multi-Role Testing & IaC Demo Runbook
 
-Everything on `main` (`1d5bb39`) is deployed and verified live on Microsoft Azure:
+Everything on `main` is deployed and verified live on Microsoft Azure:
 - **Frontend (Azure Container Apps):** `https://aura-frontend.politesea-f627dee6.westus.azurecontainerapps.io`
 - **Backend API (Azure Container Apps):** `https://aura-backend.politesea-f627dee6.westus.azurecontainerapps.io`
 - **GitHub Actions CI/CD:** `https://github.com/pecezon/AURA/actions`
@@ -63,7 +63,8 @@ curl -i -X POST -H "Authorization: Bearer $EMP_TOKEN" \
 curl -i -H "Authorization: Bearer $EMP_TOKEN" "$API/api/superadmin/users"
 
 # 10. Automated security & unit test suite (45/45 tests: 401, 403, 409, R1-R4, MIME/Path Traversal)
-cd /Users/dtd/work/uni/AURA-LOCAL/AURA/backend && npm test \
+# From the repository root:
+cd backend && npm test \
   src/test/security.integration.test.ts \
   src/test/storage.service.test.ts \
   src/test/superadmin.unit.test.ts \
@@ -79,8 +80,7 @@ cd /Users/dtd/work/uni/AURA-LOCAL/AURA/backend && npm test \
 Use this anytime you want to test `EMPLOYEE`, `SUPERVISOR`, `ADMIN`, and `SuperAdmin` flows locally before presenting:
 
 ```bash
-# 1. Start local PostgreSQL 16
-cd /Users/dtd/work/uni/AURA-LOCAL/AURA
+# 1. Start local PostgreSQL 16 (from the repository root)
 docker compose up -d postgres
 
 # 2. Configure local .env files from templates (never commit .env!)
@@ -97,9 +97,9 @@ npm run seed          # Safe to run repeatedly — skips existing courses
 npm run dev           # Backend on http://localhost:4000
 ```
 
-In a second terminal:
+In a second terminal (from the repository root):
 ```bash
-cd /Users/dtd/work/uni/AURA-LOCAL/AURA/frontend
+cd frontend
 npm run dev           # Frontend on http://localhost:5173
 ```
 
@@ -115,8 +115,8 @@ npm run dev           # Frontend on http://localhost:5173
 Because `.github/workflows/deploy.yml` dynamically resolves live Container App FQDNs (`az containerapp show`) and syncs `FRONTEND_URL` + `azure-storage-conn`, a full tear-down and rebuild works end-to-end:
 
 ```bash
-# 1. Recreate all 4 Azure services + ACR + Log Analytics via Terraform
-cd /Users/dtd/work/uni/AURA-LOCAL/AURA/terraform
+# 1. Recreate all 4 Azure services + ACR + Log Analytics via Terraform (from the repository root)
+cd terraform
 terraform destroy -auto-approve
 terraform apply -auto-approve
 
