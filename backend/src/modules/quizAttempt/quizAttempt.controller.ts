@@ -5,7 +5,12 @@ const quizAttemptService = new QuizAttemptService()
 
 export async function createQuizAttemptController(req: Request, res: Response, next : NextFunction) {
     try{
-        const quizAttempt = await quizAttemptService.createQuizAttempt(req.body)
+        // R3: Always derive profileId from the verified JWT token, never trusting request body
+        const authenticatedUserId = (req as any).user?.id;
+        const quizAttempt = await quizAttemptService.createQuizAttempt({
+            ...req.body,
+            profileId: authenticatedUserId,
+        })
         return res.status(201).json(quizAttempt)
     }catch(error: any ){
         next(error)

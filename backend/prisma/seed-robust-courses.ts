@@ -3,7 +3,7 @@ import { prisma } from "../src/config/prisma";
 import { CourseType, ContentType } from "../generated/prisma";
 import { simulationTemplates } from "../src/config/simulationTemplates";
 
-async function main() {
+export async function seedRobustCourses() {
   console.log("Iniciando la siembra de 4 cursos robustos multimedia en la base de datos...");
 
   // Ensure Regulations exist
@@ -432,11 +432,13 @@ async function main() {
   console.log("¡Siembra de los 4 cursos robustos terminada con éxito!");
 }
 
-main()
-  .catch((e) => {
-    console.error("Error durante la siembra de cursos:", e);
-    process.exit(1);
-  })
-  .finally(async () => {
-    await prisma.$disconnect();
-  });
+if (require.main === module) {
+  seedRobustCourses()
+    .catch((e) => {
+      console.error("Error durante la siembra de cursos:", e);
+      process.exit(1);
+    })
+    .finally(async () => {
+      await prisma.$disconnect();
+    });
+}
