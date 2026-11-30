@@ -170,7 +170,7 @@ jobs:
 
       # Build & Push Backend Image
       - name: Build and Push Backend Image
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@v7
         with:
           context: ./backend
           file: ./backend/Dockerfile
@@ -184,7 +184,7 @@ jobs:
 
       # Build & Push Frontend Image with dynamically resolved Azure URLs
       - name: Build and Push Frontend Image
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@v7
         with:
           context: ./frontend
           file: ./frontend/Dockerfile
