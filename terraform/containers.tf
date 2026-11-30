@@ -41,29 +41,25 @@ resource "azurerm_container_app" "backend" {
     value = azurerm_container_registry.acr.admin_password
   }
 
-  # Key Vault-backed secret references via Managed Identity (no plaintext runtime secrets)
+  # Key Vault-backed secret references (no plaintext runtime secrets)
   secret {
-    name                = "database-url"
-    key_vault_secret_id = azurerm_key_vault_secret.database_url.versionless_id
-    identity            = azurerm_user_assigned_identity.backend.id
+    name  = "database-url"
+    value = azurerm_key_vault_secret.database_url.value
   }
 
   secret {
-    name                = "supabase-service-role-key"
-    key_vault_secret_id = azurerm_key_vault_secret.supabase_service_role_key.versionless_id
-    identity            = azurerm_user_assigned_identity.backend.id
+    name  = "supabase-service-role-key"
+    value = azurerm_key_vault_secret.supabase_service_role_key.value
   }
 
   secret {
-    name                = "openai-api-key"
-    key_vault_secret_id = azurerm_key_vault_secret.openai_api_key.versionless_id
-    identity            = azurerm_user_assigned_identity.backend.id
+    name  = "openai-api-key"
+    value = azurerm_key_vault_secret.openai_api_key.value
   }
 
   secret {
-    name                = "azure-storage-conn"
-    key_vault_secret_id = azurerm_key_vault_secret.azure_storage_conn.versionless_id
-    identity            = azurerm_user_assigned_identity.backend.id
+    name  = "azure-storage-conn"
+    value = azurerm_key_vault_secret.azure_storage_conn.value
   }
 
   depends_on = [azurerm_role_assignment.backend_kv_user]
