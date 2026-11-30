@@ -1,0 +1,109 @@
+{
+  "$schema": "https://aka.ms/codetour-schema",
+  "title": "AURA — Avance 3 Security Architecture & Code Walkthrough (20-25 min)",
+  "description": "Guided end-to-end tour covering Frontend auth & Bearer flow, Express security perimeter, RBAC/IDOR & SuperAdmin, Evaluation Integrity R1-R4, Azure Blob Storage uploads, Docker non-root hardening, Terraform 4-service IaC, and GitHub Actions OIDC DevSecOps.",
+  "steps": [
+    {
+      "file": "frontend/src/main.tsx",
+      "line": 10,
+      "title": "1. Frontend Entry Point (React 19 + TanStack Query/Router)",
+      "description": "Frame the user journey. The SPA runs inside Azure Container Apps (Nginx). No backend secrets exist in the frontend bundle — only public `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`."
+    },
+    {
+      "file": "frontend/src/lib/supabase.ts",
+      "line": 3,
+      "title": "2. Supabase Auth Client (Google OAuth — Auth-Only)",
+      "description": "AURA delegates password handling & MFA to Google OAuth via Supabase Auth. No passwords are stored in AURA's database, and all 16 legacy tables in Supabase `public` have RLS enabled by default."
+    },
+    {
+      "file": "frontend/src/lib/authGuard.ts",
+      "line": 22,
+      "title": "3. Frontend Route Guard (UX Only — NOT a Security Control)",
+      "description": "Key cybersecurity principle: `authGuard.ts` only controls client-side navigation (profile completion and role-based UI routing). Real authorization is enforced server-side on Express."
+    },
+    {
+      "file": "frontend/src/lib/api.ts",
+      "line": 11,
+      "title": "4. Authenticated API Client (Bearer Header, CSRF-Safe)",
+      "description": "Every API call attaches `Authorization: Bearer <JWT>` via an Axios interceptor. Because tokens never ride in cookies, AURA is immune to classic cookie-based CSRF."
+    },
+    {
+      "file": "backend/src/app.ts",
+      "line": 23,
+      "title": "5. Express Security Perimeter (Helmet, CORS, Rate Limiting)",
+      "description": "Layered HTTP perimeter:\n- `app.set('trust proxy', 1)` so rate limiting reads real client IPs behind Azure Container Apps Envoy.\n- `helmet()` + `app.disable('x-powered-by')` (OWASP A02).\n- Restricted CORS allowlist synced dynamically from Azure CD (rejects unknown origins with HTTP `403`).\n- Global rate limit (`300 req / 15 min`) + strict OpenAI per-user limit (`10 req / hour`, IPv6-safe `ipKeyGenerator`, HTTP `429`).\n- Public `/health` probe registered BEFORE `requireAuth`."
+    },
+    {
+      "file": "backend/src/middleware/auth.middleware.ts",
+      "line": 25,
+      "title": "6. Server-Side Authentication, RBAC & Anti-IDOR Middlewares",
+      "description": "Composable server-side guards:\n- `requireAuth` verifies every JWT live via `supabase.auth.getUser(token)` (revoked tokens fail immediately), checks optional `ALLOWED_EMAIL_DOMAINS`, and calls `ensureProfile()`.\n- `requireAdmin` enforces `ADMIN` / `SUPERVISOR` privileges (`403`).\n- `requireSelfOrAdmin` & `requireSelfOrAdminQuery` block horizontal privilege escalation / IDOR (`403`)."
+    },
+    {
+      "file": "backend/src/middleware/requireSuperAdmin.ts",
+      "line": 9,
+      "title": "7. SuperAdmin Dual-Email Guard & Security Alerts",
+      "description": "Replaced manual database role edits with `/api/superadmin/*`. Enforces dual verification (`req.user.email` AND `req.profile.email === SUPERADMIN_EMAIL`) and logs `[SECURITY ALERT]` on unauthorized attempts."
+    },
+    {
+      "file": "backend/src/services/superadmin.service.ts",
+      "line": 33,
+      "title": "8. SuperAdmin Anti-Self-Demotion & Audit Trail",
+      "description": "Prevents SuperAdmin self-demotion (`400`), protects the primary SuperAdmin account, validates UUID/Role via Zod, and writes `[AUDIT - ROLE_CHANGE]` records into Azure Log Analytics."
+    },
+    {
+      "file": "backend/src/modules/profile/profile.routes.ts",
+      "line": 23,
+      "title": "9. Closing Critical PII Exposure (E4 — OWASP A01)",
+      "description": "Previously any Google account could call `GET /api/profile/all` and dump every worker's PII & Risk Score. Now `/all` and `/search` require `requireAdmin`, and `/:id` requires `requireSelfOrAdmin('id')`."
+    },
+    {
+      "file": "backend/src/modules/enrollment/enrollment.routes.ts",
+      "line": 6,
+      "title": "10. Securing Enrollments & Fixing the OWNER Role Bug",
+      "description": "Locks `POST /course-enrollment` (R8) and `GET /all` behind `requireAdmin`, adds `requireSelfOrAdmin` on reads, and fixes the legacy `OWNER` -> `SUPERVISOR` bug in `enrollment.controller.ts`."
+    },
+    {
+      "file": "backend/src/services/simuAttempt.service.ts",
+      "line": 145,
+      "title": "11. Evaluation Integrity Rules R1–R4 (No DB Migration Needed)",
+      "description": "Neutralizing E5 on the server:\n- **R1**: Client `score` stripped by Zod; `ScoringService` computes exclusively from events and blocks 0-hotspot passes.\n- **R2**: Duplicate submit returns `409 Conflict` by checking for an existing `SUBMIT` event.\n- **R3**: `profileId` comes from `req.user.id`; `saveProgress`/`submit` block non-owners (`403`).\n- **R4**: Elapsed time is lower-bounded by server `attempt.createdAt`."
+    },
+    {
+      "file": "backend/src/services/storage.service.ts",
+      "line": 27,
+      "title": "12. Secure Uploads to Azure Blob Storage (Unit 3 Path Traversal Fix)",
+      "description": "Migrates module uploads from Supabase Storage to Azure Blob Storage (`simulation-assets`) behind `requireAdmin`, enforcing a strict MIME allowlist (blocking HTML/SVG/EXE), 25 MB limit, and `sanitizeBlobName()` against Path Traversal."
+    },
+    {
+      "file": "backend/src/middleware/error.middleware.ts",
+      "line": 5,
+      "title": "13. Structured PII-Free Error Handling (OWASP A10)",
+      "description": "Handles Zod `400` errors safely, logs compact JSON metadata without raw bodies/tokens/PII, and returns generic `Internal server error` on `5xx` so stack traces never leak."
+    },
+    {
+      "file": "backend/src/test/security.integration.test.ts",
+      "line": 79,
+      "title": "14. Automated Security Verification (45/45 Jest & Supertest Tests)",
+      "description": "Verifies both valid (`200`) and rejected (`401`, `403`, `409`) flows automatically in CI: Helmet headers, CORS rejection, RBAC blocks, IDOR checks, and R1–R4 anti-cheating tests."
+    },
+    {
+      "file": "backend/Dockerfile",
+      "line": 31,
+      "title": "15. Hardened Multi-Stage Docker Container (Non-Root USER node)",
+      "description": "Builder stage compiles TypeScript & Prisma; runner stage installs only production deps (`npm ci --omit=dev`), purges cache, and drops privileges with `USER node`."
+    },
+    {
+      "file": "terraform/containers.tf",
+      "line": 22,
+      "title": "16. Infrastructure as Code — 4 Services on Microsoft Azure",
+      "description": "Show the 4 Terraform-provisioned services:\n1. `aura-frontend` (Container App)\n2. `aura-backend` (Container App + `sslmode=require` + `azure-storage-conn` secret)\n3. `psql-aura-*` (`terraform/database.tf` — PostgreSQL v16 + 7-day backups; call out `AllowAllForDev` as Future VNet item)\n4. `staura*` (`terraform/storage.tf` — Azure Blob Storage)\nPlus ACR (`registry.tf`) & Log Analytics (`retention_in_days = 30`)."
+    },
+    {
+      "file": ".github/workflows/deploy.yml",
+      "line": 91,
+      "title": "17. Passwordless CI/CD (Azure OIDC) + DevSecOps Gates + Dynamic URLs",
+      "description": "Full DevSecOps pipeline:\n- `security-checks`: Gitleaks + Semgrep SAST (Unit 3) + `npm audit --omit=dev` (0 critical prod CVEs).\n- `cd-deploy`: Passwordless `azure/login@v2` via OIDC (`id-token: write`, zero `AZURE_CREDENTIALS`, verified with negative branch `test-oidc`).\n- Dynamic `az containerapp show` resolves fresh FQDNs after any `terraform destroy` / `apply` rebuild and syncs `FRONTEND_URL` & Azure Storage secret automatically."
+    }
+  ]
+}
