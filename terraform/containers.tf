@@ -41,6 +41,11 @@ resource "azurerm_container_app" "backend" {
     value = var.db_password
   }
 
+  secret {
+    name  = "azure-storage-conn"
+    value = azurerm_storage_account.storage.primary_connection_string
+  }
+
   # Backend network ingress configuration
   ingress {
     external_enabled = true # Expose API via public HTTPS
@@ -92,6 +97,14 @@ resource "azurerm_container_app" "backend" {
       env {
         name  = "OPENAI_API_KEY"
         value = var.openai_api_key
+      }
+      env {
+        name        = "AZURE_STORAGE_CONNECTION_STRING"
+        secret_name = "azure-storage-conn"
+      }
+      env {
+        name  = "AZURE_STORAGE_CONTAINER"
+        value = azurerm_storage_container.assets.name
       }
     }
   }

@@ -49,6 +49,7 @@ jobs:
         run: |
           npm --prefix backend test \
             src/test/security.integration.test.ts \
+            src/test/storage.service.test.ts \
             src/test/superadmin.unit.test.ts \
             src/test/profile.service.test.ts \
             src/test/scoring.service.test.ts \
@@ -201,14 +202,37 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      # Update Azure Container Apps with New Revisions & Sync FRONTEND_URL for CORS
+      # Update Azure Container Apps with New Revisions, Sync FRONTEND_URL for CORS, and Wire Azure Blob Storage Secret
       - name: Deploy Backend Container App
         run: |
-          az containerapp update \
-            --name ${{ env.AZURE_CONTAINER_APP_BACKEND }} \
+          STORAGE_ACCOUNT=$(az storage account list \
             --resource-group ${{ env.AZURE_RESOURCE_GROUP }} \
-            --image ${{ env.AZURE_ACR_NAME }}.azurecr.io/aura-backend:${{ github.sha }} \
-            --set-env-vars "FRONTEND_URL=${{ steps.azure-urls.outputs.frontend_url }},http://localhost:5173,http://localhost:3000"
+            --query "[0].name" -o tsv)
+
+          if [ -n "$STORAGE_ACCOUNT" ]; then
+            STORAGE_CONN=$(az storage account show-connection-string \
+              --name "$STORAGE_ACCOUNT" \
+              --resource-group ${{ env.AZURE_RESOURCE_GROUP }} \
+              --query "connectionString" -o tsv)
+            az containerapp secret set \
+              --name ${{ env.AZURE_CONTAINER_APP_BACKEND }} \
+              --resource-group ${{ env.AZURE_RESOURCE_GROUP }} \
+              --secrets "azure-storage-conn=${STORAGE_CONN}"
+            az containerapp update \
+              --name ${{ env.AZURE_CONTAINER_APP_BACKEND }} \
+              --resource-group ${{ env.AZURE_RESOURCE_GROUP }} \
+              --image ${{ env.AZURE_ACR_NAME }}.azurecr.io/aura-backend:${{ github.sha }} \
+              --set-env-vars \
+                "FRONTEND_URL=${{ steps.azure-urls.outputs.frontend_url }},http://localhost:5173,http://localhost:3000" \
+                "AZURE_STORAGE_CONNECTION_STRING=secretref:azure-storage-conn" \
+                "AZURE_STORAGE_CONTAINER=simulation-assets"
+          else
+            az containerapp update \
+              --name ${{ env.AZURE_CONTAINER_APP_BACKEND }} \
+              --resource-group ${{ env.AZURE_RESOURCE_GROUP }} \
+              --image ${{ env.AZURE_ACR_NAME }}.azurecr.io/aura-backend:${{ github.sha }} \
+              --set-env-vars "FRONTEND_URL=${{ steps.azure-urls.outputs.frontend_url }},http://localhost:5173,http://localhost:3000"
+          fi
 
       - name: Deploy Frontend Container App
         run: |
