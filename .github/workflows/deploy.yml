@@ -50,6 +50,7 @@ jobs:
           npm --prefix backend test \
             src/test/security.integration.test.ts \
             src/test/storage.service.test.ts \
+            src/test/keyvault.config.test.ts \
             src/test/superadmin.unit.test.ts \
             src/test/profile.service.test.ts \
             src/test/scoring.service.test.ts \

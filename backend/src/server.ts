@@ -1,7 +1,20 @@
-import app from "./app";
+import "dotenv/config";
+import { loadKeyVaultSecrets } from "./config/keyvault";
 
-const PORT = process.env.PORT || 4000;
+async function bootstrap(): Promise<void> {
+  // Fetch runtime secrets from Azure Key Vault (when KEY_VAULT_URI is configured)
+  // BEFORE importing ./app, which initializes Prisma, Supabase, and OpenAI clients.
+  await loadKeyVaultSecrets();
 
-app.listen(PORT, () => {
-  console.log(`Server running on port ${PORT}`);
+  const { default: app } = await import("./app");
+  const PORT = process.env.PORT || 4000;
+
+  app.listen(PORT, () => {
+    console.log(`Server running on port ${PORT}`);
+  });
+}
+
+bootstrap().catch((err) => {
+  console.error("Fatal error during server startup:", err);
+  process.exit(1);
 });

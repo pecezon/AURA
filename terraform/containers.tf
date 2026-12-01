@@ -41,28 +41,15 @@ resource "azurerm_container_app" "backend" {
     value = azurerm_container_registry.acr.admin_password
   }
 
-  # Key Vault-backed secret references (no plaintext runtime secrets)
-  secret {
-    name  = "database-url"
-    value = azurerm_key_vault_secret.database_url.value
-  }
-
-  secret {
-    name  = "supabase-service-role-key"
-    value = azurerm_key_vault_secret.supabase_service_role_key.value
-  }
-
-  secret {
-    name  = "openai-api-key"
-    value = azurerm_key_vault_secret.openai_api_key.value
-  }
-
-  secret {
-    name  = "azure-storage-conn"
-    value = azurerm_key_vault_secret.azure_storage_conn.value
-  }
-
-  depends_on = [azurerm_role_assignment.backend_kv_user]
+  # Ensure RBAC and all Key Vault secrets exist before the Container App boots
+  # and resolves them at runtime via Managed Identity.
+  depends_on = [
+    azurerm_role_assignment.backend_kv_user,
+    azurerm_key_vault_secret.database_url,
+    azurerm_key_vault_secret.supabase_service_role_key,
+    azurerm_key_vault_secret.openai_api_key,
+    azurerm_key_vault_secret.azure_storage_conn,
+  ]
 
   # Backend network ingress configuration
   ingress {
@@ -95,30 +82,23 @@ resource "azurerm_container_app" "backend" {
         name  = "NODE_ENV"
         value = "production"
       }
-      # Key Vault-backed runtime credentials (injected via Managed Identity)
+      # Runtime Azure Key Vault resolution via User-Assigned Managed Identity.
+      # ACA Express does not support platform key_vault_secret_id references
+      # (ExpressKeyVaultSecretsNotSupported), so the Node.js backend fetches
+      # database-url, supabase-service-role-key, openai-api-key, and
+      # azure-storage-conn directly from Key Vault on startup using
+      # @azure/identity + @azure/keyvault-secrets (Key Vault Secrets User RBAC).
       env {
-        name        = "DATABASE_URL"
-        secret_name = "database-url"
+        name  = "KEY_VAULT_URI"
+        value = azurerm_key_vault.kv.vault_uri
       }
       env {
-        name        = "DIRECT_URL"
-        secret_name = "database-url"
+        name  = "AZURE_CLIENT_ID"
+        value = azurerm_user_assigned_identity.backend.client_id
       }
       env {
         name  = "SUPABASE_URL"
         value = var.supabase_url
-      }
-      env {
-        name        = "SUPABASE_SERVICE_ROLE_KEY"
-        secret_name = "supabase-service-role-key"
-      }
-      env {
-        name        = "OPENAI_API_KEY"
-        secret_name = "openai-api-key"
-      }
-      env {
-        name        = "AZURE_STORAGE_CONNECTION_STRING"
-        secret_name = "azure-storage-conn"
       }
       env {
         name  = "AZURE_STORAGE_CONTAINER"
