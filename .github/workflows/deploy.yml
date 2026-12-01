@@ -224,6 +224,7 @@ jobs:
               --resource-group ${{ env.AZURE_RESOURCE_GROUP }} \
               --image ${{ env.AZURE_ACR_NAME }}.azurecr.io/aura-backend:${{ github.sha }} \
               --set-env-vars \
+                "RUN_MIGRATIONS=true" \
                 "FRONTEND_URL=${{ steps.azure-urls.outputs.frontend_url }},http://localhost:5173,http://localhost:3000" \
                 "AZURE_STORAGE_CONNECTION_STRING=secretref:azure-storage-conn" \
                 "AZURE_STORAGE_CONTAINER=simulation-assets"
@@ -232,7 +233,7 @@ jobs:
               --name ${{ env.AZURE_CONTAINER_APP_BACKEND }} \
               --resource-group ${{ env.AZURE_RESOURCE_GROUP }} \
               --image ${{ env.AZURE_ACR_NAME }}.azurecr.io/aura-backend:${{ github.sha }} \
-              --set-env-vars "FRONTEND_URL=${{ steps.azure-urls.outputs.frontend_url }},http://localhost:5173,http://localhost:3000"
+              --set-env-vars "RUN_MIGRATIONS=true" "FRONTEND_URL=${{ steps.azure-urls.outputs.frontend_url }},http://localhost:5173,http://localhost:3000"
           fi
 
       - name: Deploy Frontend Container App
@@ -246,11 +247,12 @@ jobs:
       - name: Verify Backend Health & Security Headers
         run: |
           BACKEND_URL="${{ steps.azure-urls.outputs.backend_url }}"
-          echo "Checking health at ${BACKEND_URL}/health ..."
+          # /health/ready runs SELECT 1, so wrong DB credentials or a failed migration fail the deploy instead of surfacing as 500s.
+          echo "Checking readiness (DB connectivity) at ${BACKEND_URL}/health/ready ..."
           for i in {1..10}; do
-            STATUS=$(curl -s -o /dev/null -w "%{http_code}" "${BACKEND_URL}/health" || echo "000")
+            STATUS=$(curl -s -o /dev/null -w "%{http_code}" "${BACKEND_URL}/health/ready" || echo "000")
             if [ "$STATUS" -eq 200 ]; then
-              echo "Deployment successful: Backend responded with HTTP 200 OK!"
+              echo "Deployment successful: Backend and database responded with HTTP 200 OK!"
               curl -sI "${BACKEND_URL}/health" | grep -iE "x-content-type-options|strict-transport-security|x-frame-options" || true
               exit 0
             fi

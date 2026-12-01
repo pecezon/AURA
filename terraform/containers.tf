@@ -96,6 +96,12 @@ resource "azurerm_container_app" "backend" {
         name  = "AZURE_CLIENT_ID"
         value = azurerm_user_assigned_identity.backend.client_id
       }
+      # Apply pending Prisma migrations on startup from inside Azure (allowed by AllowAzureServices),
+      # so the PostgreSQL firewall never has to be opened to the internet for schema changes.
+      env {
+        name  = "RUN_MIGRATIONS"
+        value = "true"
+      }
       env {
         name  = "SUPABASE_URL"
         value = var.supabase_url
