@@ -123,8 +123,16 @@ terraform apply -auto-approve
 # 2. Trigger GitHub Actions CD to build/push fresh images with the new dynamic URLs
 gh workflow run deploy.yml --repo pecezon/AURA --ref main
 
-# 3. Apply Prisma schema + idempotent Sempra course seed against the fresh Azure PostgreSQL DB
+# 3. Migrations apply automatically: the backend runs `prisma migrate deploy` on startup
+#    (RUN_MIGRATIONS=true) from inside Azure, so no firewall opening is needed for schema changes.
+
+# 4. (Optional) Seed the fresh DB from your laptop: temporarily open the firewall, seed, then close it again
+cd ../terraform && terraform apply -var allow_dev_firewall=true
 cd ../backend
-DATABASE_URL="<new-azure-postgres-url>?sslmode=require" npx prisma migrate deploy
-DATABASE_URL="<new-azure-postgres-url>?sslmode=require" npm run seed
+DATABASE_URL="$(az keyvault secret show --vault-name <kv-aura-xxxxx> --name database-url --query value -o tsv)" npm run seed
+cd ../terraform && terraform apply   # allow_dev_firewall=false again
 ```
+
+> New schema changes: create them locally with `npx prisma migrate dev --name <change>` and commit the
+> generated folder under `backend/prisma/migrations/`. Never use `prisma db push` against Azure — it skips
+> migration history, and the next startup migration would fail.

@@ -65,7 +65,7 @@ const globalLimiter = rateLimit({
   max: Number(process.env.RATE_LIMIT_MAX) || 300,
   standardHeaders: true,
   legacyHeaders: false,
-  skip: (req) => req.path === "/health",
+  skip: (req) => req.path.startsWith("/health"),
   message: { error: "Too many requests, please try again later." },
 });
 app.use(globalLimiter);
@@ -89,6 +89,17 @@ app.get("/health", (_req, res) => {
     service: "aura-backend",
     timestamp: new Date().toISOString(),
   });
+});
+
+// Readiness probe that proves DB credentials work; used by the CD smoke test so a bad DATABASE_URL fails the deploy.
+app.get("/health/ready", async (_req, res) => {
+  try {
+    const { prisma } = await import("./config/prisma");
+    await prisma.$queryRaw`SELECT 1`;
+    res.status(200).json({ status: "ready", database: "ok" });
+  } catch {
+    res.status(503).json({ status: "unavailable", database: "error" });
+  }
 });
 
 // Routes below require a valid Supabase JWT verified server-side
