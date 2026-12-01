@@ -70,7 +70,7 @@ resource "azurerm_container_app" "backend" {
 
     container {
       name   = "aura-backend"
-      image  = "${azurerm_container_registry.acr.login_server}/aura-backend:v1"
+      image  = "${azurerm_container_registry.acr.login_server}/aura-backend:latest"
       cpu    = 0.5
       memory = "1Gi"
 
@@ -105,6 +105,12 @@ resource "azurerm_container_app" "backend" {
         value = azurerm_storage_container.assets.name
       }
     }
+  }
+
+  # GitHub Actions (deploy.yml) manages rolling image tags on every push to main.
+  # Ignore image drift so terraform apply never rolls the container back to an old tag.
+  lifecycle {
+    ignore_changes = [template[0].container[0].image]
   }
 }
 
@@ -145,9 +151,15 @@ resource "azurerm_container_app" "frontend" {
 
     container {
       name   = "aura-frontend"
-      image  = "${azurerm_container_registry.acr.login_server}/aura-frontend:v1"
+      image  = "${azurerm_container_registry.acr.login_server}/aura-frontend:latest"
       cpu    = 0.25
       memory = "0.5Gi"
     }
+  }
+
+  # GitHub Actions (deploy.yml) builds and deploys aura-frontend with live Azure URLs.
+  # Ignore image drift so terraform apply never reverts to an outdated image with localhost URLs.
+  lifecycle {
+    ignore_changes = [template[0].container[0].image]
   }
 }
